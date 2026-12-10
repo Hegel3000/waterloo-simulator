@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterloo simulator</title>
+<meta name="claude:search" content="An interactive simulation of the Battle of Waterloo, 18 June 1815. Watch French, Anglo-allied and Prussian formations move across a period-style battlefield map with a time slider, then change commanders, deployments, tactics and chance events and see the odds of each outcome. A sensitivity chart ranks which decisions mattered most; a counterfactual wargame and what-if history explorer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,600;0,6..96,700;1,6..96,500&family=IBM+Plex+Sans:wght@400;500;600&family=Spectral:ital,wght@0,500;1,400;1,500&display=swap">
+<style>
+/* VOICE everyday-expert: a staff officer's atlas brought to life; precise, unhurried
+   IDEA a Kriegsspiel table: coloured blocks on an engraved, hachured campaign map, with dispatches
+   PICTURE the battlefield of 18 June, 10 x 6 km, formations moving through the day
+   COLOUR Empire green frame, imperial gold accent; French blue, Allied red, Prussian slate
+   TYPE Bodoni Moda (Didot, the Empire's own letter) for titles, IBM Plex Sans for working text, Spectral italic on the map
+   LAYOUT laptop: map 2/3 with dispatch column; phone: title, map, clock, controls stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1611);--ink:light-dark(#17201b,#e6ebe5);--mut:light-dark(#5a6860,#9cada3);--line:light-dark(#dfe5df,#24342b);--panel:light-dark(#f4f6f2,#132019);--green:#17372a;--green2:#1f4a37;--gold:#c9a13b;--fr:light-dark(#2853c4,#7899ff);--al:light-dark(#c2313a,#ff7077);--pr:light-dark(#2e3a44,#b3c0cc);--cd:#a3242c;--cv:#e3907f;--in:#aaa79b;--fv:#90a9ea;--fdd:#2846b3}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Bodoni Moda",Didot,"Times New Roman",serif;font-weight:700;letter-spacing:-.01em;line-height:1.08;text-wrap:balance;margin:0}
+.band{padding:clamp(22px,3.5vw,48px) max(4vw,16px)}
+.wrap{max-width:1320px;margin:0 auto}
+button{font:inherit;color:inherit}
+.fig{position:relative;min-height:260px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--green);color:#f3efe2}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:end}
+header h1{font-size:clamp(34px,5vw,54px)}
+header p{margin:10px 0 0;color:#cfd8cf;max-width:62ch}
+.hfig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hfig div{border-top:2px solid var(--gold);padding-top:8px}
+.hfig b{display:block;font:600 clamp(26px,3.2vw,36px)/1 "Bodoni Moda",serif;color:#fff}
+.hfig span{font-size:13px;color:#cfd8cf}
+@media(max-width:800px){header .wrap{grid-template-columns:1fr}}
+</style>
+<header class="band"><div class="wrap">
+  <div>
+    <h1>Waterloo, 18&nbsp;June&nbsp;1815</h1>
+    <p>Replay the day hour by hour, then change what Napoleon, Wellington, Blücher and chance decided. Every scenario is fought a few hundred times to show how likely each ending is, and which decisions carried the result.</p>
+  </div>
+  <div class="hfig" id="hfig">
+    <div><b>72,000</b><span>Napoleon, 246 guns</span></div>
+    <div><b>68,000</b><span>Wellington, 156 guns</span></div>
+    <div><b>50,000</b><span>Prussians reaching the field</span></div>
+  </div>
+</div></header>
+
+<style>
+.stage{background:var(--green);padding:0 max(4vw,16px) 26px}
+.stage .wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+.mapcard{background:#0f241b;border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px #2c5643}
+.mapbox{position:relative;aspect-ratio:995/585;width:100%}
+.mapbox svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+.showing{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:9px 12px;color:#dbe4dc;font-size:14px;border-bottom:1px solid #2c5643}
+.showing b{color:#fff;font-weight:600}
+.showing .sp{flex:1}
+.zoom{display:flex;border:1px solid #3d6b56;border-radius:20px;overflow:hidden}
+.zoom button{background:none;border:0;color:#dbe4dc;padding:5px 12px;min-height:34px;cursor:pointer;font-size:13px}
+.zoom button[aria-pressed=true]{background:var(--gold);color:#17201b}
+@media(max-width:980px){.stage .wrap{grid-template-columns:1fr}}
+</style>
+<section class="stage" aria-label="Battlefield"><div class="wrap">
+  <div class="mapcard">
+    <div class="showing"><span id="showing">Historical replay</span><span class="sp"></span>
+      <div class="zoom" role="group" aria-label="Map extent"><button id="zAll" aria-pressed="true">Whole field</button><button id="zMid" aria-pressed="false">Centre</button></div></div>
+    <div class="mapbox"><svg id="map" viewBox="0 0 995 585" role="img" aria-label="Map of the Waterloo battlefield with moving formations"></svg><div id="tip" class="tip" hidden></div></div>
+    <div class="ctl" id="ctl"></div>
+  </div>
+  <aside class="side" id="side"></aside>
+</div></section>
+
+<style>
+/* map styling */
+#map{font-family:Spectral,Georgia,serif;--u:1}
+.land{fill:light-dark(#eef0dc,#1d2820)}
+.f1{fill:light-dark(#e6e9cf,#212d24)}.f2{fill:light-dark(#f3f2df,#19231c)}
+.wood{fill:light-dark(#c3d2a2,#2a3f2d)}.woodp{fill:light-dark(#96ad79,#3f5c42)}
+.road{fill:none;stroke:light-dark(#b9a074,#6b5c40);stroke-width:2.2;stroke-linecap:round}
+.chau{fill:none;stroke:light-dark(#a48756,#86704c);stroke-width:3.6;stroke-linecap:round}
+.lane{fill:none;stroke:light-dark(#c8b48d,#55493a);stroke-width:1.3;stroke-dasharray:4 3}
+.water{fill:none;stroke:light-dark(#7fb2c9,#3e7088);stroke-width:2}
+.hach{stroke:light-dark(#a58f6a,#5a6b52);stroke-width:.7;opacity:.6}
+.bld{fill:light-dark(#6f5f4f,#9a8a74)}
+.wall{fill:none;stroke:light-dark(#6f5f4f,#9a8a74);stroke-width:1.4}
+.lbl{font-size:calc(11.5px * var(--u));fill:light-dark(#3d3428,#cbbfa8);paint-order:stroke;stroke:light-dark(#eef0dcd0,#1d2820d0);stroke-width:calc(3px * var(--u));font-style:italic}
+.lbl.f{font-style:normal;font-variant:small-caps;letter-spacing:.04em;font-size:calc(11px * var(--u))}
+.lbl.w{fill:light-dark(#5d6f45,#8fa77f);letter-spacing:.18em;font-size:calc(11px * var(--u))}
+.lbl.r{fill:light-dark(#8d7650,#a08a66);font-size:calc(10px * var(--u));letter-spacing:.06em}
+.lbl.e{font-style:normal;font-family:"IBM Plex Sans",sans-serif;font-size:calc(10.5px * var(--u));fill:light-dark(#4b4136,#c3b8a2)}
+.dusk{fill:#0a1430;pointer-events:none}
+.u{cursor:pointer}
+.u .ub{fill:light-dark(#fffdf6,#0f1712);stroke-width:1}
+.u .us{fill:none;stroke:#fff;stroke-width:1.1;opacity:.9}
+.u.rout .ub{stroke-dasharray:2 2}
+.u.sel .ub{stroke:var(--gold)!important;stroke-width:2.4}
+.arw{opacity:.32}
+.puff{fill:light-dark(#9aa0a0,#c9cfcf);pointer-events:none}
+.fx{animation:flick 1.8s ease-in-out infinite alternate}
+@keyframes flick{from{opacity:.75}to{opacity:1}}
+.flag{stroke:light-dark(#2b2b2b,#ddd);stroke-width:1}
+.tip{position:absolute;z-index:3;max-width:260px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.4;box-shadow:0 6px 18px #0004;pointer-events:none}
+.tip b{display:block;font-size:14px}
+</style>
+
+<style>
+.ctl{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px 14px;align-items:center;padding:12px 14px 14px;color:#dbe4dc}
+.play{width:46px;height:46px;border-radius:50%;border:0;background:var(--gold);color:#17201b;cursor:pointer;display:grid;place-items:center}
+.play:focus-visible,.seg button:focus-visible,.pill:focus-visible,.btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.seg{display:flex;border:1px solid #3d6b56;border-radius:20px;overflow:hidden}
+.seg button{background:none;border:0;color:#dbe4dc;padding:6px 12px;min-height:40px;cursor:pointer;font-size:14px}
+.seg button[aria-pressed=true]{background:#e9e2c8;color:#17201b}
+.tl{position:relative;padding-top:18px}
+.ticks{position:absolute;left:11px;right:11px;top:0;height:16px}
+.tick{position:absolute;top:2px;width:4px;height:12px;margin-left:-2px;border-radius:2px;border:0;padding:0;cursor:pointer}
+.tick.F{background:#7899ff}.tick.A{background:#ff7077}.tick.P{background:#c7d3de}.tick.k{background:var(--gold)}
+input[type=range]{width:100%;-webkit-appearance:none;appearance:none;background:transparent;height:30px;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--gold) var(--pc,0%),#3d6b56 var(--pc,0%))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#3d6b56}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--gold)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--gold);margin-top:-8px}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--gold)}
+.hours{display:flex;justify-content:space-between;font-size:12px;color:#9fb6a8;padding:0 4px;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.ctl{grid-template-columns:auto 1fr}.tl{grid-column:1/-1}.hours span:nth-child(even){display:none}}
+</style>
+
+<style>
+.side{background:var(--bg);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:14px;max-height:none}
+.clock{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.clock b{font:700 46px/1 "Bodoni Moda",serif;font-variant-numeric:tabular-nums}
+.clock span{font-size:14px;color:var(--mut)}
+.head{font-size:15px;line-height:1.45;border-left:3px solid var(--gold);padding-left:10px;min-height:3.2em}
+.frow{display:grid;grid-template-columns:7.2em minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px}
+.frow .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;display:flex}
+.frow .bar i{display:block;height:100%}
+.frow em{font-style:normal;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.sub{font-size:12px;color:var(--mut);margin:0 0 6px}
+.places{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.place{display:flex;align-items:center;gap:7px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:5px}
+.place i{width:10px;height:10px;border-radius:2px;flex:none}
+.log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:230px;overflow:auto;font-size:13.5px;line-height:1.42}
+.log li{display:grid;grid-template-columns:3.1em minmax(0,1fr);gap:6px;opacity:.82}
+.log li:first-child{opacity:1}
+.log time{font-variant-numeric:tabular-nums;font-weight:600;color:var(--mut)}
+.log li.F time{color:var(--fr)}.log li.A time{color:var(--al)}.log li.P time{color:var(--pr)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 14px 14px;font-size:12.5px;color:#cbd7ce}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:16px;height:9px;border-radius:2px;display:inline-block}
+</style>
+
+<style>
+.lab{background:var(--bg)}
+.lab h2,.cp h2,.notes h2{font-size:clamp(30px,3.6vw,44px)}
+.lede{color:var(--mut);max-width:70ch;margin:10px 0 0}
+.resbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 0;margin:18px 0 6px}
+.resgrid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 22px;align-items:center}
+.pwin b{font:700 clamp(34px,4vw,46px)/1 "Bodoni Moda",serif;color:var(--fdd);font-variant-numeric:tabular-nums}
+.pwin{display:flex;flex-direction:column}
+.pwin span{font-size:13px;color:var(--mut);white-space:nowrap}
+.dist{display:flex;height:34px;border-radius:4px;overflow:hidden;background:var(--line)}
+.dist button{border:0;padding:0 6px;min-width:0;cursor:pointer;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:clip;transition:flex-basis .4s}
+.dist button.l{color:#1b1b1b}
+.dkey{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mut);margin-top:6px}
+.dkey i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.status{font-size:13px;color:var(--mut);white-space:nowrap}
+.prog{height:3px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:8px 14px;min-height:40px;cursor:pointer;font-size:14px}
+.btn:hover{border-color:var(--gold)}
+.btn.on{background:var(--green);border-color:var(--green);color:#f3efe2}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:#17201b;font-weight:600}
+@media(max-width:700px){.resgrid{grid-template-columns:auto minmax(0,1fr)}.status{grid-column:1/-1}}
+</style>
+<section class="band lab" id="lab"><div class="wrap">
+  <h2>Change the day</h2>
+  <p class="lede">Each setting starts at what actually happened. Change any of them and the battle is fought 240 times with small variations in timing, fire and luck; the bar shows how often each ending came up. Click a segment to watch one of those battles on the map.</p>
+  <div class="presets" id="presets"></div>
+  <div class="resbar" id="resbar">
+    <div class="resgrid">
+      <div class="pwin"><b id="pwin">7%</b><span id="pwinl">Napoleon wins</span></div>
+      <div><div class="dist" id="dist" role="group" aria-label="Outcome distribution"></div><div class="dkey" id="dkey"></div></div>
+      <div class="status"><span id="status">Historical odds</span><div class="prog"><i id="progbar"></i></div></div>
+    </div>
+  </div>
+  <div class="levers" id="levers"></div>
+  <div class="mchart">
+    <h3>The balance of the day</h3>
+    <p class="sub" id="mchartsub">Army morale through the day, median and middle 60% of runs. Dashed lines are the historical settings.</p>
+    <div class="fig" id="mfig"><svg id="msvg" aria-label="Morale of both armies over time"></svg></div>
+  </div>
+</div></section>
+
+<style>
+.levers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+.grp{border:1px solid var(--line);border-radius:8px;padding:16px;background:var(--panel)}
+.grp h3{font-size:22px;margin-bottom:6px}
+.lv{padding:12px 0;border-top:1px solid var(--line)}
+.lv:first-of-type{border-top:0}
+.lv h4{margin:0 0 6px;font-size:15px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.lv h4 small{font-weight:400;font-size:12px;color:var(--gold)}
+.lv p{margin:7px 0 0;font-size:13px;color:var(--mut);line-height:1.45}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.pill{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:7px 10px;min-height:38px;cursor:pointer;font-size:13.5px;text-align:left;line-height:1.3}
+.pill[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#f3efe2}
+.pill.h::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--gold);margin-left:7px;vertical-align:2px}
+.pill:disabled{opacity:.4;cursor:not-allowed}
+.mchart{margin-top:24px}
+.mchart h3{font-size:24px}
+#mfig{min-height:260px}
+@media(max-width:860px){.levers{grid-template-columns:1fr}}
+</style>
+
+<style>
+.cp{background:var(--panel)}
+.cpgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:18px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:18px}
+.card h3{font-size:24px;margin-bottom:4px}
+.hinge{display:grid;grid-template-columns:3.4em minmax(0,1fr) 7.5em;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.hinge:first-of-type{border-top:0}
+.hinge time{font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px}
+.hb{display:grid;gap:3px}
+.hb div{height:7px;border-radius:4px;background:var(--line);position:relative;overflow:hidden}
+.hb div i{position:absolute;inset:0 auto 0 0;border-radius:4px}
+.hinge em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}
+.hinge em b{font-weight:600}
+.tor{display:grid;gap:2px;margin-top:10px}
+.trow{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 4.2em;gap:10px;align-items:center;padding:5px 0;font-size:13.5px;line-height:1.3}
+.trow .tb{position:relative;height:16px;background:linear-gradient(var(--line),var(--line)) 50% 0/1px 100% no-repeat}
+.trow .tb i{position:absolute;top:2px;height:12px;border-radius:2px}
+.trow .tv{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trow small{display:block;color:var(--mut);font-size:12px}
+.taxis{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 4.2em;gap:10px;font-size:12px;color:var(--mut)}
+.taxis div{display:flex;justify-content:space-between}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
+@media(max-width:900px){.cpgrid{grid-template-columns:1fr}}
+@media(max-width:520px){.trow,.taxis{grid-template-columns:minmax(0,1fr) 7em 3.6em}}
+</style>
+<section class="band cp" id="cp"><div class="wrap">
+  <h2>What decided Waterloo</h2>
+  <p class="lede" id="cplede">The model’s answer for the historical day: the battle turned on four hinges in the evening. La Haye Sainte had to fall, the Guard had to break through, Wellington had to run out of reserves, and Plancenoit had to hold. History got the first and lost the other three.</p>
+  <div class="cpgrid">
+    <div class="card">
+      <h3>The hinges of the day</h3>
+      <p class="sub">How often each turning point happened, historical settings (grey) against your scenario (gold).</p>
+      <div id="hinges"></div>
+    </div>
+    <div class="card">
+      <h3>Which single decision matters most</h3>
+      <p class="sub" id="torsub">Each row changes one thing from your current scenario and shows how far the outcome shifts. Score runs from −2 (French army routed) to +2 (Wellington routed).</p>
+      <div class="tabs" id="tortabs"></div>
+      <div class="taxis"><span></span><div><span>Coalition</span><span>Napoleon</span></div><span></span></div>
+      <div class="tor" id="tor"></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:28px" id="yourcard">
+    <h3>What your changes contributed</h3>
+    <p class="sub" id="yoursub">Change a few settings above; each of your changes is then switched back to history on its own to measure its share of the result.</p>
+    <div class="tor" id="yours"></div>
+  </div>
+</div></section>
+
+<style>
+.notes{background:var(--bg)}
+.ncols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin-top:16px}
+.ncols h3{font-size:21px;margin-bottom:6px}
+.ncols p{margin:0 0 10px;font-size:15px}
+details{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-top:22px}
+summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13.5px;margin-top:10px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.oob{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+footer{padding:20px max(4vw,16px) 40px;color:var(--mut);font-size:13px;text-align:left}
+@media(max-width:900px){.ncols,.oob{grid-template-columns:1fr}}
+</style>
+<section class="band notes"><div class="wrap">
+  <h2>How the model works</h2>
+  <div class="ncols">
+    <div><h3>Sectors, not squares</h3><p>The field is divided into six fights: Hougoumont, La Haye Sainte, the Allied right-centre and left-centre on the ridge, Papelotte, and Plancenoit. Each brigade or division has a strength, a quality and a cohesion. Every five minutes, units in contact trade fire and shock; cohesion falls with losses and with being outmatched, and units that drop too low fall back to rally.</p><p>Walls, the reverse slope, mud, massed columns, squares under artillery and cavalry charges all change the exchange.</p></div>
+    <div><h3>Plans and reflexes</h3><p>The French follow Napoleon’s historical sequence, shifted by the hour of attack and altered by your settings. Wellington feeds reserves to whichever sector is failing and launches cavalry at disordered columns. The Prussians march on a timetable set by the roads, the Wavre fire and Zieten’s choice; Grouchy’s wing moves if its commander and orders send it.</p></div>
+    <div><h3>Four decisive moments</h3><p>The 16:00 mass assault, the final assault on La Haye Sainte, the Guard’s attack and Wellington’s attempt to plug a broken line are settled by odds computed from the forces present at that moment. Armies break when morale, worn down by losses, failed attacks and the Prussians on the flank, gives way.</p><p>Read the percentages as a structured argument, not a measurement.</p></div>
+  </div>
+  <details><summary>Orders of battle in the model</summary><div class="oob" id="oob"></div></details>
+  <details><summary>Sources and simplifications</summary>
+    <p>Strengths, positions and timings follow the standard modern accounts, chiefly Mark Adkin’s <em>The Waterloo Companion</em>, Alessandro Barbero’s <em>The Battle</em>, Andrew Field’s <em>Waterloo: The French Perspective</em> and Peter Hofschröer’s <em>1815: The Waterloo Campaign</em>, which disagree in detail on many of them. Units are grouped into brigades or divisions; artillery is folded into each sector except the Grand Battery. Morale, cohesion and the odds of the decisive moments are calibrated so the historical settings reproduce the real sequence of the day, which means the model cannot discover anything history did not already hint at. Commanders differ in initiative, march speed and skill at combining arms, which is a judgement, not a fact.</p>
+  </details>
+</div></section>
+<footer>Simulation model and map drawn for this page; terrain simplified from period plans of the field.</footer>
+
+<script src="sim.js"></script>
+<script>
+const BASE = {"n":400,"base":{"pr":{"CD":0.7825,"CV":0.1475,"IN":0.005,"FV":0,"FD":0.065},"score":-1.583,"band":[[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.95,0.95,0.95,0.82,0.82,0.82],[0.949,0.949,0.949,0.82,0.82,0.82],[0.946,0.946,0.946,0.819,0.819,0.819],[0.943,0.943,0.943,0.819,0.819,0.819],[0.938,0.939,0.939,0.819,0.819,0.819],[0.937,0.938,0.938,0.819,0.819,0.819],[0.936,0.936,0.937,0.818,0.818,0.818],[0.931,0.932,0.933,0.816,0.816,0.817],[0.931,0.932,0.932,0.815,0.815,0.815],[0.928,0.929,0.93,0.812,0.813,0.813],[0.923,0.924,0.925,0.807,0.807,0.807],[0.861,0.918,0.919,0.789,0.8,0.801],[0.855,0.857,0.859,0.785,0.786,0.788],[0.853,0.855,0.858,0.785,0.786,0.788],[0.853,0.855,0.857,0.783,0.783,0.785],[0.851,0.854,0.856,0.781,0.782,0.783],[0.85,0.852,0.854,0.779,0.78,0.781],[0.848,0.85,0.852,0.777,0.778,0.779],[0.846,0.848,0.85,0.774,0.775,0.776],[0.843,0.845,0.847,0.771,0.771,0.773],[0.841,0.843,0.845,0.767,0.768,0.769],[0.836,0.84,0.842,0.763,0.765,0.767],[0.78,0.799,0.815,0.765,0.804,0.808],[0.775,0.779,0.798,0.796,0.805,0.807],[0.768,0.772,0.791,0.795,0.804,0.806],[0.761,0.765,0.784,0.795,0.803,0.805],[0.753,0.756,0.775,0.79,0.798,0.801],[0.747,0.751,0.769,0.786,0.794,0.797],[0.744,0.748,0.765,0.787,0.793,0.796],[0.772,0.776,0.794,0.73,0.734,0.739],[0.724,0.772,0.788,0.726,0.732,0.747],[0.667,0.696,0.738,0.739,0.777,0.807],[0.61,0.661,0.678,0.797,0.807,0.813],[0.584,0.613,0.665,0.8,0.806,0.814],[0.549,0.587,0.624,0.795,0.801,0.811],[0.165,0.203,0.334,0.88,0.895,0.906],[0.165,0.203,0.333,0.88,0.895,0.906],[0.165,0.203,0.333,0.88,0.895,0.906],[0.165,0.203,0.333,0.88,0.895,0.906],[0.165,0.203,0.333,0.88,0.895,0.906],[0.165,0.203,0.332,0.879,0.895,0.906]],"h":{"hou":0,"lhs":0.9025,"mTry":1,"mBrk":0.0375,"gTry":0.9825,"gBrk":0.14,"plugTry":0.17,"plugOk":0.105,"pla":0.86,"link":0.9825,"gArr":0.105},"med":{"CD":1205,"CV":1290,"IN":1290,"FV":null,"FD":1225},"cas":[22362,11059,2901]},"alts":[{"id":"start","v":"0900","pr":{"CD":0.62,"CV":0.1,"IN":0.005,"FV":0,"FD":0.275},"score":-0.79,"h":{"hou":0,"lhs":0.9375,"mTry":1,"mBrk":0.03,"gTry":0.9925,"gBrk":0.4425,"plugTry":0.46,"plugOk":0.185,"pla":0.5225,"link":0.78,"gArr":0.11}},{"id":"hou","v":"mask","pr":{"CD":0.82,"CV":0.0275,"IN":0.01,"FV":0,"FD":0.1425},"score":-1.383,"h":{"hou":0,"lhs":0.9475,"mTry":1,"mBrk":0.0125,"gTry":1,"gBrk":0.18,"plugTry":0.1875,"plugOk":0.045,"pla":0.865,"link":1,"gArr":0.09}},{"id":"hou","v":"storm","pr":{"CD":0.79,"CV":0.14,"IN":0.0175,"FV":0,"FD":0.0525},"score":-1.615,"h":{"hou":0,"lhs":0.93,"mTry":1,"mBrk":0.025,"gTry":1,"gBrk":0.16,"plugTry":0.1675,"plugOk":0.115,"pla":0.9,"link":1,"gArr":0.105}},{"id":"erlon","v":"mix","pr":{"CD":0.615,"CV":0.095,"IN":0.01,"FV":0,"FD":0.28},"score":-0.765,"h":{"hou":0,"lhs":0.9925,"mTry":1,"mBrk":0.0425,"gTry":0.95,"gBrk":0.29,"plugTry":0.3475,"plugOk":0.0675,"pla":0.885,"link":0.99,"gArr":0.0925}},{"id":"lobau","v":"main","pr":{"CD":0.9075,"CV":0.0525,"IN":0.0075,"FV":0,"FD":0.0325},"score":-1.802,"h":{"hou":0,"lhs":0.8825,"mTry":1,"mBrk":0.035,"gTry":0.97,"gBrk":0.075,"plugTry":0.1,"plugOk":0.0675,"pla":0.945,"link":0.985,"gArr":0.09}},{"id":"ney","v":"cav","pr":{"CD":0.8125,"CV":0.145,"IN":0.005,"FV":0,"FD":0.0375},"score":-1.695,"h":{"hou":0,"lhs":0.9375,"mTry":1,"mBrk":0.005,"gTry":1,"gBrk":0.135,"plugTry":0.135,"plugOk":0.0975,"pla":0.8625,"link":1,"gArr":0.115}},{"id":"ney","v":"comb","pr":{"CD":0.745,"CV":0.12,"IN":0.005,"FV":0,"FD":0.13},"score":-1.35,"h":{"hou":0,"lhs":0.85,"mTry":1,"mBrk":0.23,"gTry":0.915,"gBrk":0.12,"plugTry":0.325,"plugOk":0.195,"pla":0.79,"link":0.915,"gArr":0.1}},{"id":"ney","v":"hold","pr":{"CD":0.7975,"CV":0.0575,"IN":0.0025,"FV":0,"FD":0.1425},"score":-1.367,"h":{"hou":0,"lhs":0.925,"mTry":0,"mBrk":0,"gTry":1,"gBrk":0.15,"plugTry":0.15,"plugOk":0.0075,"pla":0.9175,"link":1,"gArr":0.0825}},{"id":"guard","v":"early","pr":{"CD":0.7475,"CV":0.0675,"IN":0,"FV":0,"FD":0.185},"score":-1.192,"h":{"hou":0,"lhs":0.9025,"mTry":1,"mBrk":0.0375,"gTry":0.9825,"gBrk":0.195,"plugTry":0.2275,"plugOk":0.0425,"pla":0.7,"link":0.9825,"gArr":0.085}},{"id":"guard","v":"hold","pr":{"CD":0.0075,"CV":0.8975,"IN":0.0775,"FV":0,"FD":0.0175},"score":-0.877,"h":{"hou":0,"lhs":0.9025,"mTry":1,"mBrk":0.0375,"gTry":0,"gBrk":0,"plugTry":0.035,"plugOk":0.0175,"pla":0.905,"link":0.9825,"gArr":0.35}},{"id":"wing","v":"davout","pr":{"CD":0.2425,"CV":0.6375,"IN":0.075,"FV":0,"FD":0.045},"score":-1.032,"h":{"hou":0,"lhs":0.9275,"mTry":1,"mBrk":0.0225,"gTry":0.995,"gBrk":0.1425,"plugTry":0.155,"plugOk":0.11,"pla":0.1475,"link":0.995,"gArr":0.8575}},{"id":"wing","v":"suchet","pr":{"CD":0.6975,"CV":0.19,"IN":0.0675,"FV":0,"FD":0.045},"score":-1.495,"h":{"hou":0,"lhs":0.915,"mTry":1,"mBrk":0.02,"gTry":0.995,"gBrk":0.16,"plugTry":0.17,"plugOk":0.125,"pla":0.3875,"link":0.995,"gArr":0.615}},{"id":"wing","v":"soult","pr":{"CD":0.6325,"CV":0.2525,"IN":0.06,"FV":0,"FD":0.055},"score":-1.407,"h":{"hou":0,"lhs":0.895,"mTry":1,"mBrk":0.025,"gTry":0.9925,"gBrk":0.1675,"plugTry":0.1825,"plugOk":0.1275,"pla":0.5225,"link":0.9925,"gArr":0.47}},{"id":"wing","v":"gerard","pr":{"CD":0.575,"CV":0.2775,"IN":0.09,"FV":0,"FD":0.0575},"score":-1.313,"h":{"hou":0,"lhs":0.905,"mTry":1,"mBrk":0.0225,"gTry":0.995,"gBrk":0.1575,"plugTry":0.175,"plugOk":0.1175,"pla":0.0975,"link":0.995,"gArr":0.905}},{"id":"wing","v":"vandamme","pr":{"CD":0.7225,"CV":0.155,"IN":0.065,"FV":0,"FD":0.0575},"score":-1.485,"h":{"hou":0,"lhs":0.93,"mTry":1,"mBrk":0.02,"gTry":0.995,"gBrk":0.1675,"plugTry":0.18,"plugOk":0.1225,"pla":0.43,"link":0.995,"gArr":0.5675}},{"id":"orders","v":"guns","pr":{"CD":0.18,"CV":0.6675,"IN":0.08,"FV":0,"FD":0.0725},"score":-0.882,"h":{"hou":0,"lhs":0.905,"mTry":1,"mBrk":0.03,"gTry":0.9825,"gBrk":0.135,"plugTry":0.1625,"plugOk":0.09,"pla":0,"link":0.9825,"gArr":1}},{"id":"orders","v":"recall","pr":{"CD":0.095,"CV":0.77,"IN":0.0625,"FV":0,"FD":0.0725},"score":-0.815,"h":{"hou":0,"lhs":0.915,"mTry":1,"mBrk":0.03,"gTry":0.9825,"gBrk":0.1175,"plugTry":0.1425,"plugOk":0.07,"pla":0,"link":0.9825,"gArr":1}},{"id":"cmd","v":"davout","pr":{"CD":0.5725,"CV":0.14,"IN":0.01,"FV":0,"FD":0.2775},"score":-0.73,"h":{"hou":0,"lhs":0.785,"mTry":1,"mBrk":0.4325,"gTry":0.835,"gBrk":0.22,"plugTry":0.5575,"plugOk":0.28,"pla":0.7325,"link":0.835,"gArr":0.115}},{"id":"cmd","v":"soult","pr":{"CD":0.7075,"CV":0.1225,"IN":0.0075,"FV":0,"FD":0.1625},"score":-1.212,"h":{"hou":0,"lhs":0.8525,"mTry":1,"mBrk":0.23,"gTry":0.9125,"gBrk":0.16,"plugTry":0.35,"plugOk":0.1875,"pla":0.78,"link":0.9125,"gArr":0.095}},{"id":"cmd","v":"suchet","pr":{"CD":0.5875,"CV":0.1575,"IN":0.01,"FV":0,"FD":0.245},"score":-0.843,"h":{"hou":0,"lhs":0.81,"mTry":1,"mBrk":0.3675,"gTry":0.8575,"gBrk":0.225,"plugTry":0.5125,"plugOk":0.2675,"pla":0.7525,"link":0.8575,"gArr":0.115}},{"id":"staff","v":"berthier","pr":{"CD":0.5175,"CV":0.345,"IN":0.065,"FV":0,"FD":0.0725},"score":-1.235,"h":{"hou":0,"lhs":0.8875,"mTry":1,"mBrk":0.04,"gTry":0.9875,"gBrk":0.1875,"plugTry":0.2125,"plugOk":0.14,"pla":0.505,"link":0.9875,"gArr":0.685}},{"id":"hal","v":"recall","pr":{"CD":0.845,"CV":0.1425,"IN":0.0025,"FV":0,"FD":0.01},"score":-1.813,"h":{"hou":0,"lhs":0.925,"mTry":1,"mBrk":0.015,"gTry":1,"gBrk":0.0975,"plugTry":0.1,"plugOk":0.09,"pla":0.865,"link":1,"gArr":0.095}},{"id":"hal","v":"field","pr":{"CD":0.8725,"CV":0.1175,"IN":0,"FV":0,"FD":0.01},"score":-1.843,"h":{"hou":0,"lhs":0.9125,"mTry":1,"mBrk":0.0125,"gTry":0.9975,"gBrk":0.065,"plugTry":0.0675,"plugOk":0.0575,"pla":0.8575,"link":0.9975,"gArr":0.0925}},{"id":"slope","v":"fwd","pr":{"CD":0.5075,"CV":0.1675,"IN":0.01,"FV":0,"FD":0.315},"score":-0.552,"h":{"hou":0,"lhs":0.8825,"mTry":1,"mBrk":0.0525,"gTry":0.97,"gBrk":0.455,"plugTry":0.49,"plugOk":0.175,"pla":0.8625,"link":0.9725,"gArr":0.1375}},{"id":"lhsprep","v":"fort","pr":{"CD":0.8975,"CV":0.0575,"IN":0.0025,"FV":0,"FD":0.0425},"score":-1.768,"h":{"hou":0,"lhs":0.0325,"mTry":1,"mBrk":0.0225,"gTry":0.9975,"gBrk":0.095,"plugTry":0.11,"plugOk":0.0675,"pla":0.8575,"link":0.9975,"gArr":0.095}},{"id":"wavrefire","v":"no","pr":{"CD":0.8375,"CV":0.1325,"IN":0.005,"FV":0,"FD":0.025},"score":-1.758,"h":{"hou":0,"lhs":0.915,"mTry":1,"mBrk":0.0175,"gTry":0.9925,"gBrk":0.1,"plugTry":0.1125,"plugOk":0.0875,"pla":0.9125,"link":0.9925,"gArr":0.11}},{"id":"zieten","v":"away","pr":{"CD":0.78,"CV":0.1125,"IN":0.025,"FV":0,"FD":0.0825},"score":-1.508,"h":{"hou":0,"lhs":0.9,"mTry":1,"mBrk":0.0375,"gTry":0.9825,"gBrk":0.135,"plugTry":0.1625,"plugOk":0.08,"pla":0.905,"link":0,"gArr":0.11}},{"id":"zieten","v":"early","pr":{"CD":0.7925,"CV":0.14,"IN":0.005,"FV":0,"FD":0.0625},"score":-1.6,"h":{"hou":0,"lhs":0.9025,"mTry":1,"mBrk":0.0375,"gTry":0.9825,"gBrk":0.13,"plugTry":0.1625,"plugOk":0.1,"pla":0.8525,"link":0.9825,"gArr":0.1075}},{"id":"gate","v":"open","pr":{"CD":0.7925,"CV":0.0775,"IN":0.0025,"FV":0,"FD":0.1275},"score":-1.407,"h":{"hou":1,"lhs":0.9425,"mTry":1,"mBrk":0.03,"gTry":0.9975,"gBrk":0.14,"plugTry":0.1575,"plugOk":0.03,"pla":0.8825,"link":0.9975,"gArr":0.0875}},{"id":"union","v":"rally","pr":{"CD":0.8275,"CV":0.1275,"IN":0.0125,"FV":0,"FD":0.0325},"score":-1.718,"h":{"hou":0,"lhs":0.9125,"mTry":1,"mBrk":0.0325,"gTry":0.995,"gBrk":0.115,"plugTry":0.13,"plugOk":0.0975,"pla":0.8775,"link":0.995,"gArr":0.1025}},{"id":"ammo","v":"in","pr":{"CD":0.8675,"CV":0.09,"IN":0.005,"FV":0,"FD":0.0375},"score":-1.75,"h":{"hou":0,"lhs":0.395,"mTry":1,"mBrk":0.02,"gTry":0.99,"gBrk":0.0925,"plugTry":0.11,"plugOk":0.0725,"pla":0.8625,"link":0.99,"gArr":0.0925}},{"id":"duke","v":"hit","pr":{"CD":0.625,"CV":0.115,"IN":0,"FV":0,"FD":0.26},"score":-0.845,"h":{"hou":0,"lhs":0.8975,"mTry":1,"mBrk":0.0375,"gTry":0.965,"gBrk":0.3025,"plugTry":0.345,"plugOk":0.085,"pla":0.8775,"link":0.975,"gArr":0.1}},{"id":"ground","v":"dry","pr":{"CD":0.8,"CV":0.115,"IN":0.005,"FV":0,"FD":0.08},"score":-1.555,"h":{"hou":0,"lhs":0.89,"mTry":1,"mBrk":0.0375,"gTry":0.98,"gBrk":0.135,"plugTry":0.16,"plugOk":0.08,"pla":0.85,"link":0.98,"gArr":0.0925}}]};
+</script>
+<script>
+{
+const W = window.WSim, LV = W.LEVERS, HIST = W.HIST, OUTK = ['CD', 'CV', 'IN', 'FV', 'FD'];
+const OCOL = { CD: 'var(--cd)', CV: 'var(--cv)', IN: 'var(--in)', FV: 'var(--fv)', FD: 'var(--fdd)' };
+const ONAME = { CD: 'French army routed', CV: 'Napoleon withdraws', IN: 'Stand-off at dusk', FV: 'Wellington withdraws', FD: 'Wellington routed' };
+const NAT = { fr: '#2a56c6', gd: '#1b2f86', br: '#c3333b', kgl: '#8e1d2b', ha: '#b4513f', nl: '#e2832b', na: '#cfa02c', bw: '#2b2b2b', pr: '#4a5b68' };
+const STROKE = { F: '#0f2160', A: '#6e0f18', P: '#0d1216' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = x => Math.round(x * 100) + '%';
+const pts = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(Math.round(x * 100));
+const hm = W.hm;
+
+// ---------------- state
+const S = { p: Object.assign({}, HIST), run: null, t: 860, playing: false, speed: 12, sum: null, sel: -1, zoom: 'all', job: 0, torMode: 'hist', torScen: null };
+const isHist = p => LV.every(l => p[l.id] === HIST[l.id]);
+
+// ---------------- map geometry
+const X0 = -3.6, X1 = 6.35, Y0 = -3.85, Y1 = 2.0, KM = 100;
+const sx = x => (x - X0) * KM, sy = y => (Y1 - y) * KM;
+const P = (x, y) => sx(x).toFixed(1) + ',' + sy(y).toFixed(1);
+const path = pts => 'M' + pts.map(a => P(a[0], a[1])).join('L');
+const svg = $('map');
+function rng(s) { return () => (s = s * 16807 % 2147483647) / 2147483647; }
+
+function terrain() {
+  let o = '<defs><pattern id="trees" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" class="wood"/><circle cx="2.5" cy="2.5" r="1.7" class="woodp"/><circle cx="7" cy="6.5" r="1.5" class="woodp"/></pattern>' +
+    '<clipPath id="clipm"><rect width="995" height="585"/></clipPath></defs><g clip-path="url(#clipm)">';
+  o += '<rect width="995" height="585" class="land"/>';
+  // field strips
+  const r = rng(77);
+  for (let i = 0; i < 120; i++) {
+    const x = X0 + r() * (X1 - X0), y = Y0 + r() * (Y1 - Y0), w = 0.25 + r() * 0.6, h = 0.12 + r() * 0.3, a = (r() - 0.5) * 50;
+    o += `<rect class="${r() < 0.5 ? 'f1' : 'f2'}" x="${sx(x)}" y="${sy(y)}" width="${w * KM}" height="${h * KM}" transform="rotate(${a.toFixed(0)} ${sx(x)} ${sy(y)})"/>`;
+  }
+  // hachures along ridges
+  const hach = (line, upLen, dnLen) => {
+    let s = '';
+    for (let i = 0; i < line.length - 1; i++) {
+      const [ax, ay] = line[i], [bx, by] = line[i + 1], L = Math.hypot(bx - ax, by - ay), n = Math.floor(L / 0.03);
+      const nx = -(by - ay) / L, ny = (bx - ax) / L;
+      for (let k = 0; k < n; k++) {
+        const f = k / n, x = ax + (bx - ax) * f, y = ay + (by - ay) * f, j = 0.75 + 0.5 * Math.abs(Math.sin(k * 1.7 + i));
+        if (upLen) s += `M${P(x + nx * 0.02, y + ny * 0.02)}L${P(x + nx * upLen * j, y + ny * upLen * j)}`;
+        if (dnLen) s += `M${P(x - nx * 0.02, y - ny * 0.02)}L${P(x - nx * dnLen * j, y - ny * dnLen * j)}`;
+      }
+    }
+    return `<path class="hach" d="${s}"/>`;
+  };
+  o += hach([[-2.6, 0.27], [-1.6, 0.2], [-1.0, 0.13], [-0.4, 0.09], [0.05, 0.05], [0.6, 0.07], [1.2, 0.11], [1.7, 0.06], [2.1, -0.06]], 0.09, 0.2);
+  o += hach([[-2.2, -1.32], [-1.2, -1.38], [-0.5, -1.44], [0.1, -1.49], [0.7, -1.42], [1.3, -1.34], [1.9, -1.24]], 0.16, 0.08);
+  const lasne = [[3.55, -3.85], [3.3, -2.7], [3.75, -1.95], [4.5, -1.5], [4.95, -0.4], [5.4, 0.8], [5.8, 2.0]];
+  o += hach(lasne, 0.1, 0.1);
+  o += hach([[2.95, 1.1], [2.5, -0.3], [2.62, -1.05], [3.2, -1.9]], 0.1, 0.1);
+  o += `<path class="water" d="${path(lasne)}"/><path class="water" style="stroke-width:1.3" d="${path([[2.95, 1.1], [2.5, -0.3], [2.62, -1.05], [3.2, -1.9], [3.75, -1.95]])}"/>`;
+  // woods
+  const woods = [
+    [[-1.32, -0.63], [-0.96, -0.63], [-0.88, -0.78], [-0.95, -0.99], [-1.25, -1.01], [-1.39, -0.83]],
+    [[2.9, -1.35], [3.6, -1.2], [3.95, -1.55], [3.7, -2.0], [3.1, -2.05], [2.85, -1.7]],
+    [[2.55, -0.62], [3.05, -0.53], [3.22, -0.95], [2.86, -1.16], [2.55, -0.96]],
+    [[2.15, 0.92], [3.0, 0.76], [3.62, 1.0], [3.32, 1.55], [2.5, 1.62], [2.08, 1.3]],
+    [[-3.7, 1.62], [-1.6, 1.72], [-0.5, 1.84], [0.6, 1.78], [1.7, 1.88], [1.9, 2.1], [-3.7, 2.1]],
+    [[0.9, -2.55], [1.35, -2.5], [1.4, -2.85], [0.95, -2.95]],
+    [[-1.02, -0.47], [-0.89, -0.47], [-0.89, -0.62], [-1.02, -0.62]]
+  ];
+  for (const w of woods) o += `<path d="${path(w)}Z" fill="url(#trees)" stroke="none"/>`;
+  // roads
+  o += `<path class="road" d="${path([[0.02, 1.38], [-1.0, 1.25], [-2.0, 0.6], [-2.6, 0.4], [-3.7, 0.5]])}"/>`;
+  o += `<path class="road" d="${path([[-0.03, 0.78], [-0.6, 0.25], [-1.4, -0.28], [-2.4, -1.38], [-3.7, -2.45]])}"/>`;
+  o += `<path class="lane" d="${path([[-1.3, 0.18], [-0.4, 0.1], [0.05, 0.05], [1.2, 0.15], [2.0, 0.08], [2.6, 0.5], [3.4, 1.3]])}"/>`;
+  o += `<path class="road" d="${path([[0.02, 1.38], [1.5, 1.42], [3.4, 1.3], [6.4, 1.75]])}"/>`;
+  o += `<path class="road" d="${path([[0.12, -1.55], [1.0, -1.9], [1.55, -2.12], [2.6, -2.0], [3.6, -1.62], [4.6, -1.42], [5.3, -0.35], [6.4, -0.3]])}"/>`;
+  o += `<path class="lane" d="${path([[1.55, -2.12], [2.3, -2.7], [3.2, -3.22], [4.4, -3.5], [6.4, -3.75]])}"/>`;
+  o += `<path class="lane" d="${path([[2.45, -0.46], [2.75, -0.8], [3.3, -1.35]])}"/>`;
+  o += `<path class="chau" d="${path([[0.0, 2.1], [0.02, 1.38], [-0.03, 0.78], [0.04, 0.02], [-0.0, -0.3], [0.12, -1.55], [0.18, -2.42], [0.32, -3.3], [0.36, -3.95]])}"/>`;
+  // buildings
+  const r2 = rng(901);
+  const vil = (x, y, n, sp) => { let s = ''; for (let i = 0; i < n; i++) { const a = r2() * 6.28, d = r2() * sp; const bx = sx(x + Math.cos(a) * d), by = sy(y + Math.sin(a) * d * 0.7); s += `<rect class="bld" x="${(bx - 2.5).toFixed(1)}" y="${(by - 1.8).toFixed(1)}" width="${(4 + r2() * 3).toFixed(1)}" height="${(3 + r2() * 2).toFixed(1)}"/>`; } return s; };
+  o += vil(0.02, 1.38, 18, 0.2) + vil(-2.6, 0.4, 26, 0.28) + vil(-1.55, 0.6, 8, 0.12) + vil(1.55, -2.12, 14, 0.16) + vil(4.6, -1.42, 12, 0.16) + vil(5.3, -0.35, 10, 0.14) + vil(3.4, 1.3, 12, 0.16) + vil(2.45, -0.46, 7, 0.1) + vil(3.2, -3.22, 8, 0.12);
+  const farm = (x, y, w, h) => `<rect class="wall" x="${sx(x) - w / 2}" y="${sy(y) - h / 2}" width="${w}" height="${h}"/><rect class="bld" x="${sx(x) - w / 2 + 1.5}" y="${sy(y) - h / 2 + 1.5}" width="${w * 0.45}" height="${h * 0.35}"/><rect class="bld" x="${sx(x) + 1}" y="${sy(y)}" width="${w * 0.35}" height="${h * 0.4}"/>`;
+  o += farm(-1.1, -0.55, 13, 9) + farm(-0.03, -0.28, 8, 7) + farm(1.95, -0.32, 8, 6) + farm(2.18, -0.16, 7, 6) + farm(-0.03, 0.78, 9, 7) + farm(0.12, -1.55, 6, 5) + farm(0.18, -2.42, 6, 5) + farm(0.32, -3.3, 7, 6) + farm(2.75, -0.8, 7, 6) + farm(0.22, -1.98, 5, 4);
+  // labels
+  const L = (x, y, t, c, anchor) => `<text class="lbl ${c || ''}" x="${sx(x)}" y="${sy(y)}" text-anchor="${anchor || 'middle'}">${t}</text>`;
+  o += L(-1.1, -0.38, 'Hougoumont', 'f') + L(0.1, -0.26, 'La Haye Sainte', 'f', 'start') + L(1.95, -0.47, 'Papelotte', 'f') + L(2.25, -0.06, 'La Haie', 'f', 'start') +
+    L(0.1, 0.72, 'Mont-St-Jean', 'f', 'start') + L(0.22, -1.6, 'La Belle Alliance', 'f', 'start') + L(0.28, -2.47, 'Rossomme', 'f', 'start') + L(0.42, -3.34, 'Le Caillou', 'f', 'start') +
+    L(0.02, 1.62, 'Mont-Saint-Jean') + L(-2.6, 0.72, 'Braine-l’Alleud') + L(-1.55, 0.8, 'Merbe-Braine') + L(1.55, -2.42, 'Plancenoit') + L(4.6, -1.72, 'Lasne') + L(5.3, -0.62, 'Chapelle-St-Lambert') +
+    L(3.4, 1.06, 'Ohain') + L(2.42, -0.66, 'Smohain') + L(3.2, -3.5, 'Maransart') + L(2.8, -0.98, 'Frischermont', 'f') +
+    L(3.35, -1.68, 'BOIS DE PARIS', 'w') + L(-1.15, -1.12, 'BOIS', 'w') + L(-1.2, 1.9, 'FORÊT DE SOIGNES', 'w') + L(2.75, 1.25, 'BOIS D’OHAIN', 'w') +
+    `<text class="lbl r" transform="translate(${sx(0.09)} ${sy(-2.0)}) rotate(-86)" text-anchor="middle">chaussée de Charleroi</text>` +
+    `<text class="lbl r" transform="translate(${sx(-2.1)} ${sy(-1.0)}) rotate(43)" text-anchor="middle">route de Nivelles</text>` +
+    `<text class="lbl r" x="${sx(5.4)}" y="${sy(-1.0)}" text-anchor="middle" transform="rotate(-66 ${sx(5.4)} ${sy(-1.0)})">la Lasne</text>`;
+  o += L(6.25, -0.18, 'Wavre 13 km →', 'e', 'end') + L(-3.52, 0.62, '← Hal 15 km', 'e', 'start') + L(0.1, 1.9, 'Brussels 18 km ↑', 'e', 'start') + L(0.45, -3.78, 'Charleroi ↓', 'e', 'start');
+  // scale bar
+  o += `<g transform="translate(${sx(-3.4)} ${sy(-3.62)})"><rect width="100" height="4" fill="currentColor" class="bld"/><rect x="50" width="50" height="4" class="land"/><rect width="100" height="4" class="wall"/><text class="lbl e" y="-5">0</text><text class="lbl e" x="100" y="-5" text-anchor="middle">1 km</text></g>`;
+  o += '</g>';
+  return o;
+}
+svg.innerHTML = `<g id="terr">${terrain()}</g><g id="gfx"></g><g id="garw"></g><g id="gflags"></g><g id="gunits"></g><rect id="dusk" class="dusk" width="995" height="585" opacity="0"/><g id="ginset"></g>`;
+const gU = $('gunits'), gA = $('garw'), gX = $('gfx'), gF = $('gflags');
+
+// sector smoke anchors
+const FX = { HOU: [-1.1, -0.66], LHS: [0.0, -0.34], CR: [-0.5, -0.02], CL: [0.62, -0.01], LEFT: [1.95, -0.42], PLA: [1.72, -2.02] };
+gX.innerHTML = Object.keys(FX).map(k => `<g class="fx" id="fx${k}">${[0, 1, 2].map(i => `<circle class="puff" r="0" opacity="0"/>`).join('')}</g>`).join('') + '<g class="fx" id="fxGB">' + [0, 1].map(() => '<circle class="puff" r="0" opacity="0"/>').join('') + '</g>';
+const FLAGS = { HOU: [-1.1, -0.55], LHS: [-0.03, -0.28], LEFT: [1.95, -0.32], PLA: [1.55, -2.12] };
+gF.innerHTML = Object.keys(FLAGS).map(k => { const [x, y] = FLAGS[k]; return `<g transform="translate(${sx(x) + 5} ${sy(y) - 6})"><line class="flag" x1="0" y1="0" x2="0" y2="-14"/><path id="fl${k}" d="M0,-14 L11,-10.5 L0,-7 Z" class="flag"/></g>`; }).join('');
+
+// ---------------- run handling
+let unitEls = [], arrows = [];
+function setRun(r, label) {
+  S.run = r;
+  $('showing').innerHTML = label;
+  // build unit elements
+  gU.innerHTML = r.units.map((u, i) => {
+    const w = u.ty === 'g' ? 9 : u.ty === 'a' ? 16 : 9 + Math.sqrt(u.m0) * 0.26, h = u.ty === 'g' ? 9 : u.ty === 'c' ? 6.5 : u.ty === 'a' ? 6 : 7.5;
+    const sym = u.ty === 'i' ? `M${-w / 2},${-h / 2}L${w / 2},${h / 2}M${-w / 2},${h / 2}L${w / 2},${-h / 2}` : u.ty === 'c' ? `M${-w / 2},${h / 2}L${w / 2},${-h / 2}` : u.ty === 'a' ? `M-1.6,0a1.6,1.6 0 1,0 3.2,0a1.6,1.6 0 1,0 -3.2,0` : `M${-w / 2 + 2},${-h / 2 + 2}h${w - 4}v${h - 4}h${-(w - 4)}z`;
+    return `<g class="u" data-i="${i}"><rect class="ub" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" stroke="${STROKE[u.s]}"/><rect class="uf" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="${NAT[u.nat] || '#777'}"/><path class="us" d="${sym}"/></g>`;
+  }).join('');
+  unitEls = [...gU.children].map((g, i) => ({ g, f: g.children[1], w: +g.children[0].getAttribute('width'), u: r.units[i] }));
+  // attack arrows: start point of each attack episode
+  const nF = r.frames.length, nU = r.units.length;
+  arrows = r.units.map(() => new Array(nF).fill(null));
+  for (let i = 0; i < nU; i++) { let st = null; for (let f = 0; f < nF; f++) { const a = r.frames[f].u[i]; if (a[4] === 'atk' || a[4] === 'adv') { if (!st) st = f > 0 ? [r.frames[f - 1].u[i][0], r.frames[f - 1].u[i][1]] : [a[0], a[1]]; arrows[i][f] = st; } else st = null; } }
+  buildTicks();
+  draw();
+}
+function frameAt(t) { const f = (t - W.T0) / W.DT; const i = Math.max(0, Math.min(S.run.frames.length - 1, Math.floor(f))); return { i, a: Math.min(1, Math.max(0, f - i)) }; }
+function arrowPath(x0, y0, x1, y1) {
+  const L = Math.hypot(x1 - x0, y1 - y0); if (L < 22) return '';
+  const ux = (x1 - x0) / L, uy = (y1 - y0) / L, nx = -uy, ny = ux, hw = 7, tw = 4, head = 12;
+  const bx = x1 - ux * head, by = y1 - uy * head;
+  const p = [[x0 + nx * tw, y0 + ny * tw], [bx + nx * hw * 0.6, by + ny * hw * 0.6], [bx + nx * hw * 1.25, by + ny * hw * 1.25], [x1, y1], [bx - nx * hw * 1.25, by - ny * hw * 1.25], [bx - nx * hw * 0.6, by - ny * hw * 0.6], [x0 - nx * tw, y0 - ny * tw]];
+  return 'M' + p.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join('L') + 'Z';
+}
+function draw() {
+  const r = S.run; if (!r) return;
+  const { i, a } = frameAt(S.t), F0 = r.frames[i], F1 = r.frames[Math.min(i + 1, r.frames.length - 1)];
+  let arw = '';
+  for (let k = 0; k < unitEls.length; k++) {
+    const e = unitEls[k], p0 = F0.u[k], p1 = F1.u[k], role = p0[4];
+    const hidden = role === 'off' || (role === 'gone' && p0[2] < 0.12 * e.u.m0) || p0[0] > 8;
+    if (hidden) { e.g.style.display = 'none'; continue; }
+    e.g.style.display = '';
+    const x = sx(p0[0] + (p1[0] - p0[0]) * a), y = sy(p0[1] + (p1[1] - p0[1]) * a);
+    e.g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+    const fr = Math.max(0.08, p0[2] / e.u.m0);
+    e.f.setAttribute('width', (e.w * Math.min(1, fr)).toFixed(1));
+    e.f.setAttribute('opacity', (0.35 + 0.65 * Math.min(1, p0[3])).toFixed(2));
+    e.g.classList.toggle('rout', role === 'rout' || role === 'gone' || role === 'wd');
+    e.g.classList.toggle('sel', k === S.sel);
+    const st = arrows[k][i];
+    if (st && (e.u.ty !== 'a')) arw += `<path class="arw" fill="${NAT[e.u.nat]}" d="${arrowPath(sx(st[0]), sy(st[1]), x, y)}"/>`;
+  }
+  gA.innerHTML = arw;
+  // smoke
+  for (const s in FX) {
+    const v = (F0.int[s] || 0) * (1 - a) + (F1.int[s] || 0) * a, g = $('fx' + s), [x, y] = FX[s];
+    const r0 = Math.min(26, Math.sqrt(v) * 2.4);
+    [...g.children].forEach((c, j) => { c.setAttribute('cx', (sx(x) + [-6, 7, 1][j] * (r0 / 14)).toFixed(1)); c.setAttribute('cy', (sy(y) + [2, -1, -7][j] * (r0 / 14)).toFixed(1)); c.setAttribute('r', (r0 * [1, 0.85, 0.7][j]).toFixed(1)); c.setAttribute('opacity', v > 2 ? Math.min(0.55, 0.15 + v / 400).toFixed(2) : 0); });
+  }
+  const gb = $('fxGB'); [...gb.children].forEach((c, j) => { c.setAttribute('cx', sx(0.55 + j * 0.12)); c.setAttribute('cy', sy(-0.8 + j * 0.03)); c.setAttribute('r', F0.gb ? 12 - j * 3 : 0); c.setAttribute('opacity', F0.gb ? 0.4 : 0); });
+  for (const k in FLAGS) { const h = F0.h[k]; $('fl' + k).setAttribute('fill', h === 'F' ? NAT.fr : h === 'P' ? NAT.pr : NAT.br); }
+  $('dusk').setAttribute('opacity', S.t < 1230 ? 0 : Math.min(0.38, (S.t - 1230) / 60 * 0.38).toFixed(3));
+  drawInset(F0);
+  drawSide(i);
+  const sl = $('slider'); if (sl) { sl.value = S.t; sl.style.setProperty('--pc', ((S.t - W.T0) / (W.T1 - W.T0) * 100).toFixed(2) + '%'); }
+}
+function drawInset(F) {
+  const r = S.run; let txt;
+  if (r.gNote && r.gArr && S.t >= r.gArr) txt = `${W.CMDR[S.p.wing].n} on the field`;
+  else if (r.gNote && r.gCav && S.t >= (r.gCav - 240)) txt = `${W.CMDR[S.p.wing].n} marching west`;
+  else txt = `${W.CMDR[S.p.wing].n} at Wavre`;
+  $('ginset').innerHTML = `<g transform="translate(${sx(4.25)} ${sy(-2.75)})"><rect width="${2.0 * KM}" height="40" rx="4" fill="var(--bg)" stroke="var(--line)" opacity=".92"/><text class="lbl e" x="8" y="16" style="font-weight:600">Right wing, 33,000</text><text class="lbl e" x="8" y="31">${esc(txt)}</text></g>`;
+}
+
+// ---------------- side panel
+$('side').innerHTML = `<div class="clock"><b id="clk">14:20</b><span id="clks">18 June 1815</span></div><div class="head" id="head"></div>
+<div><p class="sub">Men in the field, and losses so far</p><div id="forces"></div></div>
+<div><p class="sub">Army morale</p><div id="morale"></div></div>
+<div><p class="sub">Key places</p><div class="places" id="places"></div></div>
+<div><p class="sub">Dispatches</p><ol class="log" id="log"></ol></div>`;
+let lastSideKey = '';
+function drawSide(i) {
+  const r = S.run, F = r.frames[i];
+  $('clk').textContent = hm(S.t);
+  const key = i + ':' + r.seed0;
+  if (key === lastSideKey) return; lastSideKey = key;
+  const ev = r.log.filter(e => e.t <= S.t);
+  const last = ev[ev.length - 1];
+  $('head').textContent = last ? last.x : (S.t < 690 ? 'The French army files into position along the ridge of La Belle Alliance; Napoleon reviews his troops.' : '');
+  // forces present
+  let pres = { F: 0, A: 0, P: 0 }, m0 = { F: 0, A: 0, P: 0 };
+  r.units.forEach((u, k) => { const a = F.u[k]; if (a[4] === 'off' || a[0] > 8 || u.ty === 'a') return; m0[u.s] += u.m0; });
+  const cas = F.cas, rows = [['F', 'French', 'var(--fr)', cas[0]], ['A', 'Anglo-allied', 'var(--al)', cas[1]], ['P', 'Prussian', 'var(--pr)', cas[2]]];
+  $('forces').innerHTML = rows.map(([k, n, c, l]) => { const tot = m0[k]; const lw = tot ? l / tot * 100 : 0; return `<div class="frow"><span>${n}</span><div class="bar"><i style="width:${Math.max(0, 100 - lw)}%;background:${c}"></i><i style="width:${lw}%;background:repeating-linear-gradient(45deg,${c} 0 2px,transparent 2px 5px)"></i></div><em>${tot ? (Math.round((tot - l) / 100) / 10).toFixed(1) + 'k · −' + (Math.round(l / 100) / 10).toFixed(1) + 'k' : 'not yet'}</em></div>`; }).join('');
+  const mm = (v, c, n) => `<div class="frow"><span>${n}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, v * 100))}%;background:${c}"></i></div><em>${Math.max(0, Math.round(v * 100))}</em></div>`;
+  $('morale').innerHTML = mm(F.mF, 'var(--fr)', 'French') + mm(F.mA, 'var(--al)', 'Anglo-allied');
+  const pl = [['HOU', 'Hougoumont'], ['LHS', 'La Haye Sainte'], ['LEFT', 'Papelotte'], ['PLA', 'Plancenoit']];
+  $('places').innerHTML = pl.map(([k, n]) => { const h = F.h[k]; return `<div class="place"><i style="background:${h === 'F' ? 'var(--fr)' : h === 'P' ? 'var(--pr)' : 'var(--al)'}"></i>${n}</div>`; }).join('');
+  $('log').innerHTML = ev.slice(-14).reverse().map(e => `<li class="${e.k}"><time>${hm(e.t)}</time><span>${esc(e.x)}</span></li>`).join('') || '<li><time></time><span>Dawn. Wet ground, low cloud. Both armies have spent a miserable night in the rain.</span></li>';
+}
+
+// ---------------- controls
+$('ctl').innerHTML = `<button class="play" id="play" aria-label="Play"><svg width="18" height="18" viewBox="0 0 18 18"><path id="playi" d="M4 2l12 7-12 7z" fill="currentColor"/></svg></button>
+<div class="seg" role="group" aria-label="Playback speed"><button data-s="4" aria-pressed="false">Slow</button><button data-s="12" aria-pressed="true">Normal</button><button data-s="40" aria-pressed="false">Fast</button></div>
+<div class="tl"><div class="ticks" id="ticks"></div><input type="range" id="slider" min="${W.T0}" max="${W.T1}" step="1" value="860" aria-label="Time of day"><div class="hours">${[9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(h => `<span>${h}:00</span>`).join('')}</div></div>`;
+document.querySelector('#map').insertAdjacentHTML('afterend', '');
+$('ctl').insertAdjacentHTML('afterend', `<div class="legend"><span><i style="background:${NAT.fr}"></i>French</span><span><i style="background:${NAT.gd};outline:1px solid var(--gold)"></i>Imperial Guard</span><span><i style="background:${NAT.br}"></i>British</span><span><i style="background:${NAT.kgl}"></i>King’s German Legion</span><span><i style="background:${NAT.ha}"></i>Hanoverian</span><span><i style="background:${NAT.nl}"></i>Netherlands</span><span><i style="background:${NAT.na}"></i>Nassau</span><span><i style="background:${NAT.bw}"></i>Brunswick</span><span><i style="background:${NAT.pr}"></i>Prussian</span><span>Block width is strength, the filled part what is left; ✕ infantry, ╱ cavalry.</span></div>`);
+const slider = $('slider');
+slider.addEventListener('input', () => { S.t = +slider.value; stop(); draw(); });
+$('play').addEventListener('click', () => S.playing ? stop() : start());
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { S.speed = +b.dataset.s; document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
+let lastTs = 0;
+function start() { if (S.t >= W.T1) S.t = W.T0 + 60; S.playing = true; $('playi').setAttribute('d', 'M4 2h4v14H4zM11 2h4v14h-4z'); $('play').setAttribute('aria-label', 'Pause'); lastTs = 0; requestAnimationFrame(loop); }
+function stop() { S.playing = false; $('playi').setAttribute('d', 'M4 2l12 7-12 7z'); $('play').setAttribute('aria-label', 'Play'); }
+function loop(ts) { if (!S.playing) return; if (lastTs) { S.t = Math.min(W.T1, S.t + (ts - lastTs) / 1000 * S.speed); } lastTs = ts; draw(); if (S.t >= W.T1) { stop(); return; } requestAnimationFrame(loop); }
+function buildTicks() {
+  const r = S.run, span = W.T1 - W.T0;
+  $('ticks').innerHTML = r.log.filter(e => e.t >= W.T0 && e.t <= W.T1).map(e => `<button class="tick ${e.k}" style="left:${((e.t - W.T0) / span * 100).toFixed(2)}%" data-t="${e.t}" title="${hm(e.t)} ${esc(e.x)}" aria-label="${hm(e.t)} ${esc(e.x)}"></button>`).join('');
+}
+$('ticks').addEventListener('click', e => { const b = e.target.closest('.tick'); if (b) { S.t = +b.dataset.t; stop(); draw(); } });
+// zoom
+const VB = { all: [0, 0, 995, 585], mid: [sx(-2.25), sy(1.05), (2.95 + 2.25) * KM, (1.05 + 2.55) * KM] };
+function setZoom(z) { S.zoom = z; svg.setAttribute('viewBox', VB[z].join(' ')); $('zAll').setAttribute('aria-pressed', z === 'all'); $('zMid').setAttribute('aria-pressed', z === 'mid'); document.querySelector('.mapbox').style.aspectRatio = VB[z][2] + '/' + VB[z][3]; fitText(); }
+$('zAll').addEventListener('click', () => setZoom('all')); $('zMid').addEventListener('click', () => setZoom('mid'));
+function fitText() { const w = svg.clientWidth || 800; svg.style.setProperty('--u', Math.max(0.6, Math.min(2.4, VB[S.zoom][2] / w)).toFixed(3)); }
+const roMap = new ResizeObserver(fitText); roMap.observe(svg);
+// tooltip
+const tip = $('tip');
+const ROLE = { atk: 'attacking', def: 'holding its position', res: 'in reserve', ral: 'falling back to rally', mar: 'on the march', rout: 'in flight', gone: 'broken, no longer fit to fight', wd: 'withdrawing', adv: 'advancing', off: 'not yet on the field' };
+gU.addEventListener('click', e => { const g = e.target.closest('.u'); if (!g) return; S.sel = +g.dataset.i; showTip(g); draw(); });
+gU.addEventListener('mouseover', e => { const g = e.target.closest('.u'); if (g) showTip(g); });
+gU.addEventListener('mouseout', e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('.u')) tip.hidden = true; });
+function showTip(g) {
+  const k = +g.dataset.i, u = S.run.units[k], a = S.run.frames[frameAt(S.t).i].u[k];
+  const box = svg.getBoundingClientRect(), gb = g.getBoundingClientRect();
+  tip.innerHTML = `<b>${esc(u.n)}</b>${u.ty === 'a' ? a[2] + ' guns' : a[2].toLocaleString('en-GB') + ' of ' + u.m0.toLocaleString('en-GB') + ' men'} · cohesion ${Math.round(a[3] * 100)}%<br>${ROLE[a[4]] || ''}`;
+  tip.hidden = false;
+  const x = Math.min(box.width - 270, Math.max(4, gb.left - box.left + 12)), y = gb.top - box.top + 14;
+  tip.style.left = x + 'px'; tip.style.top = (y > box.height - 90 ? y - 90 : y) + 'px';
+}
+
+// ---------------- levers
+const GROUPS = [['French plan', 'Napoleon’s plan'], ['French command', 'Who commands'], ['Wellington', 'Wellington’s dispositions'], ['Fortune', 'Fortune and the Prussians']];
+$('levers').innerHTML = GROUPS.map(([g, t]) => `<div class="grp"><h3>${t}</h3>${LV.filter(l => l.g === g).map(l => `<div class="lv"><h4>${esc(l.n)}<small id="hm-${l.id}"></small></h4><div class="opts" role="group" aria-label="${esc(l.n)}">${l.o.map(([v, n]) => `<button class="pill${v === l.h ? ' h' : ''}" data-l="${l.id}" data-v="${v}" aria-pressed="false" id="o-${l.id}-${v}">${esc(n)}</button>`).join('')}</div><p>${esc(l.d)}</p></div>`).join('')}</div>`).join('');
+$('levers').addEventListener('click', e => { const b = e.target.closest('.pill'); if (!b || b.disabled) return; S.p[b.dataset.l] = b.dataset.v; syncLevers(); scenarioChanged(); });
+function syncLevers() {
+  for (const l of LV) for (const [v] of l.o) { const b = $(`o-${l.id}-${v}`); b.setAttribute('aria-pressed', S.p[l.id] === v); }
+  for (const [v] of LV.find(l => l.id === 'cmd').o) { const b = $(`o-cmd-${v}`); b.disabled = S.p.wing === v; b.title = b.disabled ? 'Already commanding the right wing' : ''; }
+  for (const [v] of LV.find(l => l.id === 'wing').o) { const b = $(`o-wing-${v}`); b.disabled = S.p.cmd === v; b.title = b.disabled ? 'Already commanding the assault' : ''; }
+  for (const l of LV) $('hm-' + l.id).textContent = S.p[l.id] === l.h ? '' : 'changed';
+  document.querySelectorAll('#presets .btn').forEach(b => b.classList.toggle('on', PRESETS[+b.dataset.k] && sameP(PRESETS[+b.dataset.k][1])));
+}
+const PRESETS = [
+  ['As it happened', {}],
+  ['Grouchy marches to the guns', { orders: 'guns' }],
+  ['Davout instead of Grouchy', { wing: 'davout' }],
+  ['Davout directs the assault', { cmd: 'davout' }],
+  ['Ney’s charges with infantry', { ney: 'comb' }],
+  ['The Guard at 18:30', { guard: 'early' }],
+  ['No detachment at Hal', { hal: 'field' }],
+  ['Attack at nine', { start: '0900' }],
+  ['Fortune favours France', { gate: 'open', duke: 'hit', zieten: 'away', union: 'over', ammo: 'out' }],
+  ['Napoleon’s best day', { start: '0900', orders: 'recall', staff: 'berthier', cmd: 'davout', erlon: 'mix', hou: 'mask' }]
+];
+const sameP = q => { const t = Object.assign({}, HIST, q); return LV.every(l => S.p[l.id] === t[l.id]); };
+$('presets').innerHTML = PRESETS.map(([n], k) => `<button class="btn" data-k="${k}">${esc(n)}</button>`).join('');
+$('presets').addEventListener('click', e => { const b = e.target.closest('.btn'); if (!b) return; S.p = Object.assign({}, HIST, PRESETS[+b.dataset.k][1]); syncLevers(); scenarioChanged(); });
+
+// ---------------- computation (worker with fallback)
+let worker = null, wcb = {};
+try { worker = new Worker('worker.js'); worker.onmessage = e => { const m = e.data, cb = wcb[m.id]; if (!cb) return; if (m.prog != null) cb.prog && cb.prog(m.prog); else { delete wcb[m.id]; cb.done(m.res); } }; worker.onerror = () => { worker = null; }; } catch (err) { worker = null; }
+let jid = 0;
+function compute(msg, done, prog) {
+  const id = ++jid;
+  if (worker) { wcb[id] = { done, prog }; worker.postMessage(Object.assign({ id }, msg)); return id; }
+  setTimeout(() => {
+    if (msg.cmd === 'many') done(W.many(msg.p, msg.n, msg.seed, msg.keep));
+    else { const out = {}; let i = 0; const step = () => { const j = msg.jobs[i]; const r = W.many(j.p, msg.n, msg.seed); out[j.key] = { pr: r.pr, score: r.score, h: r.h }; i++; prog && prog(i / msg.jobs.length); if (i < msg.jobs.length) setTimeout(step, 0); else done(out); }; step(); }
+  }, 20);
+  return id;
+}
+let debounce = 0;
+function scenarioChanged() {
+  clearTimeout(debounce);
+  $('status').textContent = 'Fighting the battle 240 times…'; $('progbar').style.width = '30%';
+  debounce = setTimeout(runScenario, 120);
+}
+function runScenario() {
+  const job = ++S.job, p = Object.assign({}, S.p);
+  if (isHist(p)) { S.sum = BASE.base; S.sum.runs = null; renderResults(); showHistory(); yourChanges(); renderTor(); $('status').textContent = 'Historical odds'; $('progbar').style.width = '0'; return; }
+  compute({ cmd: 'many', p, n: 240, seed: 7, keep: true }, res => {
+    if (job !== S.job) return;
+    S.sum = res; $('status').textContent = '240 battles fought'; $('progbar').style.width = '100%';
+    setTimeout(() => { if (job === S.job) $('progbar').style.width = '0'; }, 600);
+    renderResults(); watch(modal(res)); yourChanges(); if (S.torMode === 'scen') rankScenario();
+  });
+}
+const modal = s => OUTK.reduce((a, k) => s.pr[k] > s.pr[a] ? k : a, 'CD');
+function watch(out, go) {
+  const s = S.sum, p = S.p;
+  if (isHist(p) && out === 'CD') { showHistory(); return; }
+  if (!s || !s.runs) { // historical settings, other outcome: sample on demand
+    compute({ cmd: 'many', p, n: 240, seed: 7, keep: true }, res => { res.band = BASE.base.band; S.sum = Object.assign({}, BASE.base, { runs: res.runs }); watch(out, go); });
+    return;
+  }
+  const cand = s.runs.filter(r => r.out === out); if (!cand.length) return;
+  const ts = cand.map(r => r.tOut).sort((a, b) => a - b), med = ts[ts.length >> 1];
+  const pick = cand.reduce((a, b) => Math.abs(b.tOut - med) < Math.abs(a.tOut - med) ? b : a);
+  const r = W.run(p, { seed: pick.seed, frames: true }); r.seed0 = pick.seed;
+  setRun(r, `Showing one of the simulated battles: <b>${ONAME[r.out]}</b>${r.out === 'CD' || r.out === 'FD' ? ' at ' + hm(r.tOut) : ''}`);
+  S.t = keyMoment(r); stop(); draw();
+  if (go) document.querySelector('.stage').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function keyMoment(r) { for (const re of [/Guard advances/, /combined assault/, /La Haye Sainte falls/, /launches Milhaud/]) { const g = r.log.find(e => re.test(e.x)); if (g) return g.t - 10; } return 1080; }
+function showHistory() {
+  const r = W.run(HIST, { det: true, frames: true }); r.seed0 = 'hist';
+  setRun(r, 'Historical replay: <b>the day as it happened</b>, fought once without chance');
+  draw();
+}
+
+// ---------------- results
+function renderResults() {
+  const s = S.sum, b = BASE.base;
+  $('pwin').textContent = pct(s.pr.FV + s.pr.FD);
+  const d = (s.pr.FV + s.pr.FD) - (b.pr.FV + b.pr.FD);
+  $('pwinl').textContent = isHist(S.p) ? 'Napoleon wins, as history stood' : `Napoleon wins (${pts(d)} pts vs history)`;
+  $('dist').innerHTML = OUTK.map(k => { const v = s.pr[k]; return v > 0 ? `<button style="flex:0 0 ${(v * 100).toFixed(1)}%;background:${OCOL[k]}" class="${k === 'CV' || k === 'IN' || k === 'FV' ? 'l' : ''}" data-o="${k}" title="${ONAME[k]}: ${pct(v)}. Click to watch one." aria-label="${ONAME[k]} ${pct(v)}, watch one">${v >= 0.07 ? pct(v) : ''}</button>` : ''; }).join('');
+  $('dkey').innerHTML = OUTK.map(k => `<span><i style="background:${OCOL[k]}"></i>${ONAME[k]} ${pct(s.pr[k])}</span>`).join('');
+  renderHinges(); drawMorale();
+}
+$('dist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) watch(b.dataset.o, true); });
+
+// morale chart
+const msvg = $('msvg');
+function drawMorale() {
+  const s = S.sum, b = BASE.base; if (!s) return;
+  const Wd = msvg.clientWidth, H = msvg.clientHeight; if (!Wd) return;
+  const m = { l: 34, r: 12, t: 12, b: 26 }, n = s.band.length;
+  const X = j => m.l + j / (n - 1) * (Wd - m.l - m.r), Y = v => m.t + (1 - Math.max(0, Math.min(1, v))) * (H - m.t - m.b);
+  const line = (arr, c) => arr.map((v, j) => (j ? 'L' : 'M') + X(j).toFixed(1) + ',' + Y(v).toFixed(1)).join('');
+  const area = (lo, hi) => 'M' + lo.map((v, j) => X(j).toFixed(1) + ',' + Y(v).toFixed(1)).join('L') + 'L' + hi.map((v, j) => X(n - 1 - j).toFixed(1) + ',' + Y(hi[n - 1 - j]).toFixed(1)).join('L') + 'Z';
+  const col = k => s.band.map(r => r[k]), bcol = k => b.band.map(r => r[k]);
+  let o = '';
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) o += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${v * 100}</text>`;
+  const hrs = Wd < 520 ? [9, 12, 15, 18, 21] : [9, 11, 13, 15, 17, 19, 21];
+  for (const h of hrs) { const j = (h * 60 - W.T0) / 15; o += `<text x="${X(j)}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--mut)">${h}:00</text>`; }
+  o += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${Y(0.3)}" y2="${Y(0.3)}" stroke="var(--mut)" stroke-dasharray="2 4"/><text x="${Wd - m.r}" y="${Y(0.3) - 5}" text-anchor="end" font-size="12" fill="var(--mut)">breaking point</text>`;
+  o += `<path d="${area(col(0), col(2))}" fill="var(--fr)" opacity=".14"/><path d="${area(col(3), col(5))}" fill="var(--al)" opacity=".14"/>`;
+  if (!isHist(S.p)) o += `<path d="${line(bcol(1))}" fill="none" stroke="var(--fr)" stroke-width="1.5" stroke-dasharray="5 4" opacity=".7"/><path d="${line(bcol(4))}" fill="none" stroke="var(--al)" stroke-width="1.5" stroke-dasharray="5 4" opacity=".7"/>`;
+  o += `<path d="${line(col(1))}" fill="none" stroke="var(--fr)" stroke-width="2.6"/><path d="${line(col(4))}" fill="none" stroke="var(--al)" stroke-width="2.6"/>`;
+  const lj = n - 1; o += `<text x="${X(lj) - 4}" y="${Y(col(1)[lj]) - 7}" text-anchor="end" font-size="13" font-weight="600" fill="var(--fr)" style="paint-order:stroke;stroke:var(--bg);stroke-width:4px">French</text><text x="${X(lj) - 4}" y="${Y(col(4)[lj]) - 7}" text-anchor="end" font-size="13" font-weight="600" fill="var(--al)" style="paint-order:stroke;stroke:var(--bg);stroke-width:4px">Anglo-allied</text>`;
+  msvg.innerHTML = o;
+}
+const roM = new ResizeObserver(drawMorale); roM.observe(msvg);
+
+// ---------------- hinges
+const HINGES = [
+  ['13:00', 'Hougoumont falls', 'hou'], ['16:00', 'The mass assault breaks the right-centre', 'mBrk'], ['18:15', 'La Haye Sainte falls', 'lhs'],
+  ['18:00', 'The Prussians take Plancenoit', 'pla'], ['19:15', 'Zieten links up at Papelotte', 'link'], ['19:45', 'The Guard breaks through', 'gBrk'],
+  ['20:05', 'Wellington plugs a broken line', 'plugOk', 'plugTry'], ['', 'The right wing reaches the field', 'gArr']
+];
+function renderHinges() {
+  const s = S.sum.h, b = BASE.base.h;
+  $('hinges').innerHTML = HINGES.map(([t, n, k, den]) => {
+    const vs = den ? (s[den] ? s[k] / s[den] : null) : s[k], vb = den ? (b[den] ? b[k] / b[den] : null) : b[k];
+    const lab = den ? ' of breaks' : '';
+    return `<div class="hinge"><time>${t}</time><div><div style="margin-bottom:4px">${n}</div><div class="hb"><div><i style="width:${vb == null ? 0 : vb * 100}%;background:var(--mut);opacity:.55"></i></div><div><i style="width:${vs == null ? 0 : vs * 100}%;background:var(--gold)"></i></div></div></div><em>${vb == null ? '–' : pct(vb)} → <b>${vs == null ? '–' : pct(vs)}</b><br><small style="color:var(--mut)">${lab}</small></em></div>`;
+  }).join('');
+}
+
+// ---------------- tornado
+const optName = (id, v) => { const l = LV.find(x => x.id === id); return l.n + ': ' + l.o.find(o => o[0] === v)[1]; };
+$('tortabs').innerHTML = `<button class="btn on" data-m="hist">From history</button><button class="btn" data-m="scen">From your scenario</button>`;
+$('tortabs').addEventListener('click', e => { const b = e.target.closest('.btn'); if (!b) return; S.torMode = b.dataset.m; document.querySelectorAll('#tortabs .btn').forEach(x => x.classList.toggle('on', x === b)); if (S.torMode === 'scen') rankScenario(); else renderTor(); });
+function torRows(rows, ref) {
+  const max = Math.max(0.5, ...rows.map(r => Math.abs(r.d)));
+  return rows.map(r => {
+    const w = Math.abs(r.d) / max * 50, left = r.d >= 0 ? 50 : 50 - w;
+    const sub = `win ${pts(r.win)} · rout ${pts(r.rout)}`;
+    return `<div class="trow"><span>${esc(r.label)}<small>${sub}</small></span><div class="tb"><i style="left:${left}%;width:${Math.max(0.6, w)}%;background:${r.d >= 0 ? 'var(--fdd)' : 'var(--cd)'}"></i></div><span class="tv">${(r.d >= 0 ? '+' : '−') + Math.abs(r.d).toFixed(2)}</span></div>`;
+  }).join('');
+}
+function renderTor() {
+  if (S.torMode === 'scen' && S.torScen) return;
+  const b = BASE.base;
+  const rows = BASE.alts.map(a => ({ label: optName(a.id, a.v), d: a.score - b.score, win: (a.pr.FV + a.pr.FD) - (b.pr.FV + b.pr.FD), rout: a.pr.CD - b.pr.CD }))
+    .sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 18);
+  $('torsub').textContent = 'Each row changes one setting from the historical day and shows how far the expected outcome moves (−2 French army routed, +2 Wellington routed). Below each: change in the chance Napoleon wins, and in the chance his army is routed.';
+  $('tor').innerHTML = torRows(rows);
+}
+function rankScenario() {
+  const base = Object.assign({}, S.p), jobs = [];
+  for (const l of LV) for (const [v] of l.o) { if (v === base[l.id] || v === 'rnd') continue; if ((l.id === 'cmd' && v === base.wing) || (l.id === 'wing' && v === base.cmd)) continue; jobs.push({ key: l.id + '|' + v, p: Object.assign({}, base, { [l.id]: v }) }); }
+  jobs.push({ key: 'base', p: base });
+  $('tor').innerHTML = '<p class="sub">Fighting each alternative 120 times…</p><div class="prog"><i id="torprog"></i></div>';
+  const job = S.job;
+  compute({ cmd: 'batch', jobs, n: 120, seed: 11 }, res => {
+    if (job !== S.job || S.torMode !== 'scen') return;
+    const b = res.base; S.torScen = true;
+    const rows = Object.keys(res).filter(k => k !== 'base').map(k => { const [id, v] = k.split('|'), a = res[k]; return { label: optName(id, v), d: a.score - b.score, win: (a.pr.FV + a.pr.FD) - (b.pr.FV + b.pr.FD), rout: a.pr.CD - b.pr.CD }; })
+      .sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 18);
+    $('torsub').textContent = 'Each row changes one setting from your current scenario (120 battles each).';
+    $('tor').innerHTML = torRows(rows); S.torScen = null;
+  }, pr => { const e = $('torprog'); if (e) e.style.width = (pr * 100) + '%'; });
+}
+// ---------------- leave-one-out
+function yourChanges() {
+  const ch = LV.filter(l => S.p[l.id] !== l.h);
+  if (!ch.length) { $('yours').innerHTML = ''; $('yoursub').textContent = 'Change a few settings above; each of your changes is then switched back to history on its own to measure its share of the result.'; return; }
+  const jobs = ch.map(l => ({ key: l.id, p: Object.assign({}, S.p, { [l.id]: l.h, }) }));
+  $('yoursub').textContent = 'Measuring each change…';
+  const job = S.job, cur = S.sum;
+  compute({ cmd: 'batch', jobs, n: 160, seed: 13 }, res => {
+    if (job !== S.job) return;
+    const rows = ch.map(l => { const a = res[l.id]; return { label: optName(l.id, S.p[l.id]), d: cur.score - a.score, win: (cur.pr.FV + cur.pr.FD) - (a.pr.FV + a.pr.FD), rout: cur.pr.CD - a.pr.CD }; }).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
+    $('yoursub').textContent = 'How much the result moves when each of your changes alone is put back to history. Changes interact, so the parts need not add up to the whole.';
+    $('yours').innerHTML = torRows(rows);
+  });
+}
+
+// ---------------- orders of battle
+const side = s => W.OOB.filter(r => r[2] === s && r[4] !== 'a');
+const tbl = (rows, cap) => `<div><h3 style="font-size:19px;margin-top:10px">${cap}</h3><table><thead><tr><th>Formation</th><th style="text-align:right">Men</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[1])}</td><td class="n">${r[5].toLocaleString('en-GB')}</td></tr>`).join('')}</tbody></table></div>`;
+$('oob').innerHTML = tbl(side('F'), 'French (with Grouchy’s detachment)') + tbl(side('A'), 'Anglo-allied (Hal troops last)') + tbl(side('P'), 'Prussian');
+
+// ---------------- boot
+renderTor();
+S.sum = BASE.base; renderResults(); syncLevers();
+showHistory();
+if (window.innerWidth < 640) setZoom('mid'); else fitText();
+}
+</script>
+</body>
+</html>
